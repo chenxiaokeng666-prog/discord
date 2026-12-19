@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/scoifa/discord-bot/internal/provision"
+	"github.com/scoifa/discord/internal/provision"
 	"go.yaml.in/yaml/v3"
 )
 

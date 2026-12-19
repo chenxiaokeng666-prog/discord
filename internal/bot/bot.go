@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
-	"github.com/scoifa/discord-bot/internal/directory"
-	"github.com/scoifa/discord-bot/internal/events"
-	"github.com/scoifa/discord-bot/internal/githubfeed"
+	"github.com/scoifa/discord/internal/directory"
+	"github.com/scoifa/discord/internal/events"
+	"github.com/scoifa/discord/internal/githubfeed"
 )
 
 type Bot struct {

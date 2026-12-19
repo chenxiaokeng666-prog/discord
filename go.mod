@@ -1,4 +1,4 @@
-module github.com/scoifa/discord-bot
+module github.com/scoifa/discord
 
 go 1.26.7
 
