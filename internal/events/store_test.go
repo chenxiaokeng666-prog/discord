@@ -86,7 +86,7 @@ func TestRegistrationAndPrivacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer second.Close()
-	if upcoming, err := second.Upcoming(ctx, now); err != nil || len(upcoming) != 1 || upcoming[0].ID != event || upcoming[0].Waiting != 1 {
+	if upcoming, err := second.Upcoming(ctx, now, Meetup); err != nil || len(upcoming) != 1 || upcoming[0].ID != event || upcoming[0].Waiting != 1 {
 		t.Fatalf("persisted events: %+v, %v", upcoming, err)
 	}
 	if other, err := Open(ctx, file, "2"); err == nil {
@@ -122,7 +122,7 @@ func TestConcurrentCapacityAcrossConnections(t *testing.T) {
 		})
 	}
 	joined.Wait()
-	list, err := stores[0].Upcoming(ctx, now)
+	list, err := stores[0].Upcoming(ctx, now, Meetup)
 	if err != nil || len(list) != 1 || list[0].Registered != 3 || list[0].Waiting != participants-3 {
 		t.Fatalf("capacity: %+v, %v", list, err)
 	}

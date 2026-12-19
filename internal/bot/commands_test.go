@@ -25,6 +25,25 @@ func TestAdminPermissionsEnforcedAtRuntime(t *testing.T) {
 	}
 }
 
+func TestCompetitionScoringRequiresManageEvents(t *testing.T) {
+	i := &discordgo.Interaction{
+		Type:   discordgo.InteractionApplicationCommand,
+		Member: &discordgo.Member{User: &discordgo.User{ID: "1"}},
+		Data: discordgo.ApplicationCommandInteractionData{Name: "competition-admin", Options: []*discordgo.ApplicationCommandInteractionDataOption{
+			{Name: "score", Type: discordgo.ApplicationCommandOptionSubCommand, Options: []*discordgo.ApplicationCommandInteractionDataOption{
+				{Name: "id", Type: discordgo.ApplicationCommandOptionInteger, Value: float64(1)},
+				{Name: "team", Type: discordgo.ApplicationCommandOptionInteger, Value: float64(2)},
+				{Name: "points", Type: discordgo.ApplicationCommandOptionInteger, Value: float64(100)},
+			}},
+		}},
+	}
+	var b Bot
+	reply, err := b.command(t.Context(), i)
+	if reply != "Managing results requires the Manage Events permission." || err != nil {
+		t.Fatalf("competition admin command reply: %q, %v", reply, err)
+	}
+}
+
 func TestLocalTimeAndExplicitOffset(t *testing.T) {
 	kolkata, err := time.LoadLocation("Asia/Kolkata")
 	if err != nil {

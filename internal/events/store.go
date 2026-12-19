@@ -26,11 +26,22 @@ var (
 //go:embed migrations/001.sql
 var schema string
 
+//go:embed migrations/002.sql
+var teamSchema string
+
 type Store struct{ db *sql.DB }
+
+type Kind string
+
+const (
+	Meetup      Kind = "event"
+	Competition Kind = "competition"
+)
 
 type Event struct {
 	ID          int64
 	Title       string
+	Kind        Kind
 	Description string
 	Starts      time.Time
 	Capacity    int
@@ -55,10 +66,14 @@ func Open(ctx context.Context, path, guild string) (*Store, error) {
 		if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 			return err
 		}
-		for _, migration := range []struct {
+		migrations := []struct {
 			version int
 			script  string
-		}{{1, schema}} {
+		}{{1, schema}, {2, teamSchema}}
+		if version > migrations[len(migrations)-1].version {
+			return fmt.Errorf("database schema version %d is newer than this bot", version)
+		}
+		for _, migration := range migrations {
 			if version >= migration.version {
 				continue
 			}
@@ -68,9 +83,6 @@ func Open(ctx context.Context, path, guild string) (*Store, error) {
 			if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", migration.version)); err != nil {
 				return err
 			}
-		}
-		if version > 1 {
-			return fmt.Errorf("database schema version %d is newer than this bot", version)
 		}
 		var saved string
 		err := tx.QueryRowContext(ctx, "SELECT id FROM guild").Scan(&saved)
@@ -112,20 +124,29 @@ func (s *Store) Create(ctx context.Context, e Event, now time.Time) (int64, erro
 		utf8.RuneCountInString(e.Description) > 250 || !e.Starts.After(now) || e.Capacity < 1 || e.Capacity > 5000 {
 		return 0, fmt.Errorf("event needs a title, a future start and capacity from 1 to 5000")
 	}
-	r, err := s.db.ExecContext(ctx, "INSERT INTO events (title, description, starts_at, capacity) VALUES (?, ?, ?, ?)",
-		strings.TrimSpace(e.Title), strings.TrimSpace(e.Description), e.Starts.Unix(), e.Capacity)
+	if e.Kind == "" {
+		e.Kind = Meetup
+	}
+	if e.Kind != Meetup && e.Kind != Competition {
+		return 0, fmt.Errorf("unknown event kind")
+	}
+	r, err := s.db.ExecContext(ctx, "INSERT INTO events (title, description, starts_at, capacity, kind) VALUES (?, ?, ?, ?, ?)",
+		strings.TrimSpace(e.Title), strings.TrimSpace(e.Description), e.Starts.Unix(), e.Capacity, e.Kind)
 	if err != nil {
 		return 0, err
 	}
 	return r.LastInsertId()
 }
 
-func (s *Store) Upcoming(ctx context.Context, now time.Time) ([]Event, error) {
+func (s *Store) Upcoming(ctx context.Context, now time.Time, kind Kind) ([]Event, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT e.id, e.title, e.description, e.starts_at, e.capacity,
-			(SELECT count(*) FROM registrations WHERE event_id=e.id AND confirmed=1),
+			CASE e.kind
+				WHEN 'competition' THEN (SELECT count(*) FROM teams WHERE event_id=e.id)
+				ELSE (SELECT count(*) FROM registrations WHERE event_id=e.id AND confirmed=1)
+			END,
 			(SELECT count(*) FROM registrations WHERE event_id=e.id AND confirmed=0)
-		FROM events e WHERE cancelled=0 AND starts_at>? ORDER BY starts_at, id LIMIT 5`, now.Unix())
+		FROM events e WHERE cancelled=0 AND starts_at>? AND e.kind=? ORDER BY starts_at, id LIMIT 5`, now.Unix(), kind)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +158,7 @@ func (s *Store) Upcoming(ctx context.Context, now time.Time) ([]Event, error) {
 		if err := rows.Scan(&e.ID, &e.Title, &e.Description, &starts, &e.Capacity, &e.Registered, &e.Waiting); err != nil {
 			return nil, err
 		}
-		e.Starts = time.Unix(starts, 0)
+		e.Starts, e.Kind = time.Unix(starts, 0), kind
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -151,7 +172,7 @@ func (s *Store) Register(ctx context.Context, event int64, user string, now time
 		var cancelled bool
 		err := tx.QueryRowContext(ctx, `SELECT starts_at, cancelled, capacity,
 			(SELECT count(*) FROM registrations WHERE event_id=events.id AND confirmed=1)
-			FROM events WHERE id=?`, event).Scan(&starts, &cancelled, &capacity, &filled)
+			FROM events WHERE id=? AND kind='event'`, event).Scan(&starts, &cancelled, &capacity, &filled)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrEvent
 		}
@@ -321,7 +342,10 @@ func (s *Store) DeleteUser(ctx context.Context, user string, now time.Time) erro
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, "DELETE FROM feedback WHERE user_id=?", user)
+		if _, err := tx.ExecContext(ctx, "DELETE FROM feedback WHERE user_id=?", user); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, "DELETE FROM teams WHERE captain_id=?", user)
 		return err
 	})
 }
