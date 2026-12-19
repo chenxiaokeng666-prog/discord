@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
-	"github.com/scoifa/discord-bot/internal/events"
-	"github.com/scoifa/discord-bot/internal/githubfeed"
+	"github.com/scoifa/discord/internal/events"
+	"github.com/scoifa/discord/internal/githubfeed"
 )
 
 func sub(name, description string, options ...*discordgo.ApplicationCommandOption) *discordgo.ApplicationCommandOption {
