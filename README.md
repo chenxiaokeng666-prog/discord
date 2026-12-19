@@ -23,7 +23,7 @@ guildctl diff  --config guild.yaml --guild "$guild" --state "$state"
 
 The plan contains before and desired values and an approval digest. Apply independently re-reads Discord and rejects a stale digest. The final diff should be empty. Run provisioning first in a disposable guild. A successful apply records stable logical keys to Discord IDs. Removing a key from YAML leaves its resource untouched. Keep its binding if you plan to manage that resource again. Role colors and permissions in YAML are integers. Channel topics can be cleared with an empty string. Optional positions use Discord's sibling positions and may move neighboring channels.
 
-An existing name that would collide with a create stops the plan. Set a verified resource ID and include the guild ID in YAML to take ownership. Export can produce a starting point:
+An existing name that would collide with a create stops the plan. Set a verified resource ID and include the guild ID in YAML to take ownership. Use export to generate a configuration for review.
 
 ```sh
 guildctl export --guild "$guild" > guild-export.yaml
@@ -52,7 +52,8 @@ scoifa-bot --guild "$guild" --github-org scoifa --community examples/community.y
 
 - `/event-admin create` schedules a workshop, competition or other event. Enter a start time in the configured timezone (default Asia/Kolkata) or supply an RFC3339 offset. Organizers can cancel upcoming events and view aggregate ratings.
 - `/event upcoming` shows upcoming events. Members can join, leave, check a registration, opt into one reminder, and rate a confirmed event after it starts. When a seat opens, the first waitlisted member takes it automatically. Members can check their status in Discord.
-- `/privacy delete confirm:true` deletes a member's registrations, reminder preferences and ratings. The bot does not store general Discord message history.
+- Set `competition:true` when creating a competition, and enter the maximum number of teams as the capacity. A captain can register one team, rename it or withdraw before the start. Other members can browse teams and results with `/competition leaderboard`. Organizers enter or correct scores after the start using `/competition-admin score`. Equal scores share a rank. Coordinate player rosters and scheduling in your Discord forum.
+- `/privacy delete confirm:true` deletes a member's registrations, captain-owned teams and scores, reminder preferences and ratings. General Discord message history stays in Discord.
 - `/open-source` uses public GitHub data to show repositories, good first issues, pull requests and published releases. It requires `--github-org` and no GitHub token.
 - `/discover` searches a reviewed YAML directory for projects, learning and competitions. It requires `--community`. Link recruiting forums, study groups and mentorship resources there. Use `forum` channels, tags and pinned templates for teams to post required skills, open roles, current status or showcase links. Use Discord's polls, scheduled events, announcements and AutoMod where they cover the community workflow.
 

@@ -41,14 +41,28 @@ func (b *Bot) commands() []*discordgo.ApplicationCommand {
 			sub("create", "Create an event in the SCOIFA calendar",
 				option(text, "title", "Event name (up to 100 characters)", true),
 				option(text, "starts", "Local date and time (YYYY-MM-DD HH:MM) or RFC3339 with offset", true),
-				option(number, "capacity", "How many seats are available", true),
-				option(text, "description", "Short description (up to 250 characters)", false)),
+				option(number, "capacity", "Number of seats or team places available", true),
+				option(text, "description", "Short description (up to 250 characters)", false),
+				option(boolean, "competition", "Use team registration and a leaderboard for this event", false)),
 			sub("cancel", "Cancel an upcoming event", event),
 			sub("feedback", "View aggregate feedback for an event", event),
 		}},
+		{Name: "competition", Description: "Browse, register for and follow student competitions", Options: []*discordgo.ApplicationCommandOption{
+			sub("upcoming", "List upcoming competitions"),
+			sub("register", "Register or rename your team as captain", event,
+				option(text, "team", "Your public team name (up to 60 characters)", true)),
+			sub("withdraw", "Withdraw your team before the competition starts", event),
+			sub("leaderboard", "View team IDs and ranked results", event,
+				option(number, "page", "Page number, starting at 1", false)),
+		}},
+		{Name: "competition-admin", Description: "Record competition results", DefaultMemberPermissions: &admin, Options: []*discordgo.ApplicationCommandOption{
+			sub("score", "Set or correct a team's score after the competition starts", event,
+				option(number, "team", "Team ID from /competition leaderboard", true),
+				option(number, "points", "A score from 0 to 1,000,000", true)),
+		}},
 		{Name: "privacy", Description: "Manage your personal data in the community bot", Options: []*discordgo.ApplicationCommandOption{
-			sub("delete", "Delete your registrations, reminders and ratings",
-				option(boolean, "confirm", "Confirm deletion and release of any reserved seats", true)),
+			sub("delete", "Delete your registrations, teams, reminders and ratings",
+				option(boolean, "confirm", "Confirm deletion and release of reserved seats or teams", true)),
 		}},
 	}
 	if b.github != nil {
@@ -95,7 +109,7 @@ func (b *Bot) command(ctx context.Context, i *discordgo.Interaction) (string, er
 		if !opts["confirm"].BoolValue() {
 			return "Set confirm to true to delete your data.", nil
 		}
-		return "Your event registrations, reminders and ratings were deleted.", b.store.DeleteUser(ctx, user, now)
+		return "Your event registrations, teams, reminders and ratings were deleted.", b.store.DeleteUser(ctx, user, now)
 	}
 	var event int64
 	if id := opts["id"]; id != nil {
@@ -148,23 +162,7 @@ func (b *Bot) command(ctx context.Context, i *discordgo.Interaction) (string, er
 	case "event":
 		switch subcommand.Name {
 		case "upcoming":
-			list, err := b.store.Upcoming(ctx, now)
-			if err != nil {
-				return "", err
-			}
-			if len(list) == 0 {
-				return "There are no upcoming events.", nil
-			}
-			lines := make([]string, 0, len(list))
-			for _, e := range list {
-				line := fmt.Sprintf("#%d · %s · <t:%d:f> · %d/%d seats · %d waiting",
-					e.ID, e.Title, e.Starts.Unix(), e.Registered, e.Capacity, e.Waiting)
-				if e.Description != "" {
-					line += "\n" + e.Description
-				}
-				lines = append(lines, line)
-			}
-			return fitMessage(strings.Join(lines, "\n\n")), nil
+			return b.upcoming(ctx, now, events.Meetup)
 		case "join":
 			confirmed, err := b.store.Register(ctx, event, user, now)
 			if confirmed {
@@ -185,6 +183,49 @@ func (b *Bot) command(ctx context.Context, i *discordgo.Interaction) (string, er
 		case "feedback":
 			return "Your rating was saved.", b.store.Feedback(ctx, event, user, int(opts["rating"].IntValue()), now)
 		}
+	case "competition":
+		switch subcommand.Name {
+		case "upcoming":
+			return b.upcoming(ctx, now, events.Competition)
+		case "register":
+			id, err := b.store.RegisterTeam(ctx, event, user, opts["team"].StringValue(), now)
+			return fmt.Sprintf("Registered team #%d. Ask your teammates before including their names in a team name.", id), err
+		case "withdraw":
+			return "Your team was withdrawn.", b.store.WithdrawTeam(ctx, event, user, now)
+		case "leaderboard":
+			page := int64(1)
+			if p := opts["page"]; p != nil {
+				page = p.IntValue()
+			}
+			if page < 1 || page > 500 {
+				return "Choose a page from 1 to 500.", nil
+			}
+			rows, err := b.store.Leaderboard(ctx, event, int(page))
+			if err != nil {
+				return "", err
+			}
+			if len(rows) == 0 {
+				return "There are no teams to display on this page.", nil
+			}
+			lines := []string{fmt.Sprintf("Competition #%d · page %d", event, page)}
+			for _, team := range rows {
+				label := "Awaiting score"
+				if team.Score != nil {
+					label = fmt.Sprintf("Rank %d · %d points", team.Rank, *team.Score)
+				}
+				lines = append(lines, fmt.Sprintf("Team #%d · %s · %s", team.ID, escapeDiscord(team.Name), label))
+			}
+			return fitMessage(strings.Join(lines, "\n")), nil
+		}
+	case "competition-admin":
+		if i.Member.Permissions&(discordgo.PermissionManageEvents|discordgo.PermissionAdministrator) == 0 {
+			return "Managing results requires the Manage Events permission.", nil
+		}
+		points := opts["points"].IntValue()
+		if points < 0 || points > 1_000_000 {
+			return "Choose a score from 0 to 1,000,000.", nil
+		}
+		return "Competition score saved.", b.store.RecordScore(ctx, event, opts["team"].IntValue(), int(points), now)
 	case "event-admin":
 		if i.Member.Permissions&(discordgo.PermissionManageEvents|discordgo.PermissionAdministrator) == 0 {
 			return "Managing events requires the Manage Events permission.", nil
@@ -207,7 +248,11 @@ func (b *Bot) command(ctx context.Context, i *discordgo.Interaction) (string, er
 					return "Keep the description to 250 characters.", nil
 				}
 			}
-			id, err := b.store.Create(ctx, events.Event{Title: title, Starts: start, Capacity: int(capacity), Description: description}, now)
+			kind := events.Meetup
+			if o := opts["competition"]; o != nil && o.BoolValue() {
+				kind = events.Competition
+			}
+			id, err := b.store.Create(ctx, events.Event{Kind: kind, Title: title, Starts: start, Capacity: int(capacity), Description: description}, now)
 			return fmt.Sprintf("Event #%d created for <t:%d:f>.", id, start.Unix()), err
 		case "cancel":
 			return "Event cancelled. It will be marked cancelled for registrants and removed from upcoming events.", b.store.Cancel(ctx, event, now)
@@ -220,6 +265,32 @@ func (b *Bot) command(ctx context.Context, i *discordgo.Interaction) (string, er
 		}
 	}
 	return "Unknown command. Refresh your Discord command list.", nil
+}
+
+func (b *Bot) upcoming(ctx context.Context, now time.Time, kind events.Kind) (string, error) {
+	list, err := b.store.Upcoming(ctx, now, kind)
+	if err != nil {
+		return "", err
+	}
+	if len(list) == 0 {
+		if kind == events.Competition {
+			return "There are no upcoming competitions.", nil
+		}
+		return "There are no upcoming events.", nil
+	}
+	var lines []string
+	for _, e := range list {
+		size := fmt.Sprintf("%d/%d seats · %d waiting", e.Registered, e.Capacity, e.Waiting)
+		if kind == events.Competition {
+			size = fmt.Sprintf("%d/%d teams", e.Registered, e.Capacity)
+		}
+		line := fmt.Sprintf("#%d · %s · <t:%d:f> · %s", e.ID, escapeDiscord(e.Title), e.Starts.Unix(), size)
+		if e.Description != "" {
+			line += "\n" + escapeDiscord(e.Description)
+		}
+		lines = append(lines, line)
+	}
+	return fitMessage(strings.Join(lines, "\n\n")), nil
 }
 
 func commandOptions(cmds []*discordgo.ApplicationCommand, name, sub string) *[]*discordgo.ApplicationCommandOption {
@@ -242,7 +313,8 @@ func escapeDiscord(s string) string {
 func userError(err error) bool {
 	return errors.Is(err, events.ErrEvent) || errors.Is(err, events.ErrClosed) ||
 		errors.Is(err, events.ErrUnregistered) || errors.Is(err, events.ErrFeedback) ||
-		errors.Is(err, events.ErrReminder) || errors.Is(err, githubfeed.ErrBusy) || errors.Is(err, githubfeed.ErrRepo)
+		errors.Is(err, events.ErrReminder) || errors.Is(err, events.ErrTeamCapacity) || errors.Is(err, events.ErrTeamName) ||
+		errors.Is(err, events.ErrTeam) || errors.Is(err, events.ErrScore) || errors.Is(err, githubfeed.ErrBusy) || errors.Is(err, githubfeed.ErrRepo)
 }
 
 func parseStart(s string, zone *time.Location) (time.Time, error) {
