@@ -1,0 +1,6 @@
+# Apply first with the same private state path as student-community.yaml.
+version: 1
+roles:
+  - key: organizers
+    name: Organizers
+    color: 0x9B2D43

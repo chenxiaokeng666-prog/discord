@@ -1,0 +1,229 @@
+# Sanitized layout. See starter-messages.md before applying.
+version: 1
+roles:
+  # Self-selectable interest and year tags. These roles carry no guild permissions.
+  - key: year-one
+    name: "Year 1"
+    color: 0x526381
+  - key: year-two
+    name: "Year 2"
+    color: 0x526381
+  - key: year-three
+    name: "Year 3"
+    color: 0x526381
+  - key: year-four-plus
+    name: "Year 4 or above"
+    color: 0x526381
+  - key: software
+    name: "Software Engineering"
+    color: 0x27549B
+  - key: systems
+    name: "Linux and Infrastructure"
+    color: 0x27549B
+  - key: data-ai
+    name: "Data and AI"
+    color: 0x27549B
+  - key: security-networks
+    name: "Security and Networking"
+    color: 0x27549B
+  - key: embedded
+    name: "Embedded Systems"
+    color: 0x27549B
+  - key: design
+    name: "Design and Accessibility"
+    color: 0x27549B
+  - key: research
+    name: "Research"
+    color: 0x27549B
+  - key: workshop-interest
+    name: "Workshop Interest"
+    color: 0x276650
+  - key: competition-interest
+    name: "Competition Interest"
+    color: 0x276650
+  - key: team-recruitment
+    name: "Team Recruitment"
+    color: 0x276650
+  - key: mentorship-interest
+    name: "Mentorship Interest"
+    color: 0x276650
+  - key: gaming-interest
+    name: "Recreation and Gaming"
+    color: 0x276650
+  - key: compute-interest
+    name: "Volunteer Compute Interest"
+    color: 0x276650
+  # Trusted and verified roles. Assign manually, never in public onboarding.
+  - key: mentor
+    name: "Mentors"
+    color: 0x72501F
+  - key: organizers
+    name: "Organizers"
+    color: 0x9B2D43
+  - key: moderators
+    name: "Moderators"
+    color: 0x9B2D43
+  - key: maintainers
+    name: "Maintainers"
+    color: 0x684593
+  - key: contributors
+    name: "Contributors"
+    color: 0x684593
+  - key: verified-compute
+    name: "Verified Resource Contributors"
+    color: 0x72501F
+channels:
+  - key: start
+    name: START HERE
+    type: category
+    position: 0
+  - key: welcome
+    name: welcome
+    type: text
+    parent: start
+    position: 0
+    topic: "Find a starting point and introduce yourself in the community lounge."
+    overwrites:
+      - {role: everyone, deny: 377957124096} # Posting and threads
+      - {role: organizers, allow: 2048} # Send Messages
+  - key: rules
+    name: rules
+    type: text
+    parent: start
+    position: 1
+    topic: "Read the community rules and find a moderator if you need help."
+    overwrites:
+      - {role: everyone, deny: 377957124096} # Posting and threads
+      - {role: organizers, allow: 2048} # Send Messages
+  - key: announcements
+    name: announcements
+    type: text
+    parent: start
+    position: 2
+    topic: "Workshop, competition and community notices from organizers."
+    overwrites:
+      - {role: everyone, deny: 377957124096} # Posting and threads
+      - {role: organizers, allow: 2048} # Send Messages
+  - key: commons
+    name: COMMUNITY
+    type: category
+    position: 1
+  - key: discussion
+    name: general
+    type: text
+    parent: commons
+    position: 3
+    topic: "Meet other students and ask questions."
+  - key: pathways
+    name: engineering-pathways
+    type: text
+    parent: commons
+    position: 4
+    topic: "Compare learning paths and share a resource you have used."
+  - key: mentorship
+    name: mentorship
+    type: text
+    parent: commons
+    position: 5
+    topic: "Ask for feedback or offer a bounded mentoring session."
+  - key: activities
+    name: WORKSHOPS AND COMPETITIONS
+    type: category
+    position: 2
+  - key: workshops
+    name: workshops
+    type: text
+    parent: activities
+    position: 6
+    topic: "Find upcoming sessions and discuss what you are practicing."
+  - key: competitions
+    name: competitions
+    type: text
+    parent: activities
+    position: 7
+    topic: "Find hackathons, coding contests and community tournaments."
+  - key: projects
+    name: PROJECTS AND OPEN SOURCE
+    type: category
+    position: 3
+  - key: collaboration
+    name: project-collaboration
+    type: text
+    parent: projects
+    position: 8
+    topic: "Describe your project, needed skills, time commitment and how to help."
+  - key: showcases
+    name: project-showcases
+    type: text
+    parent: projects
+    position: 9
+    topic: "Share working demos, code and notes on what you learned."
+  - key: open-source
+    name: open-source
+    type: text
+    parent: projects
+    position: 10
+    topic: "Share contribution opportunities and ask for review."
+  - key: compute
+    name: VOLUNTEER COMPUTING
+    type: category
+    position: 4
+  - key: volunteer-compute
+    name: volunteer-compute
+    type: text
+    parent: compute
+    position: 11
+    topic: "Discuss opt-in computing experiments and resource-sharing ideas."
+  - key: recreation
+    name: RECREATION
+    type: category
+    position: 5
+  - key: gaming
+    name: recreation-and-gaming
+    type: text
+    parent: recreation
+    position: 12
+    topic: "Plan casual games and social sessions."
+  - key: staff
+    name: STAFF
+    type: category
+    position: 6
+    overwrites:
+      - {role: everyone, deny: 1024} # View Channel
+      - {role: organizers, allow: 1024}
+  - key: staff-coordination
+    name: staff-coordination
+    type: text
+    parent: staff
+    position: 13
+    topic: "Coordinate event logistics and handoffs in a restricted space."
+    overwrites:
+      - {role: everyone, deny: 1024} # View Channel
+      - {role: organizers, allow: 1024}
+  - key: student-lounge
+    name: Student lounge
+    type: voice
+    parent: commons
+    position: 0
+  - key: project-room
+    name: Project room
+    type: voice
+    parent: projects
+    position: 1
+  - key: game-room
+    name: Game room
+    type: voice
+    parent: recreation
+    position: 2
+  - key: staff-voice
+    name: Staff call
+    type: voice
+    parent: staff
+    position: 3
+    overwrites:
+      - {role: everyone, deny: 1024} # View Channel
+      - {role: organizers, allow: 1024}
+
+# After enabling Community and checking public posting access, optionally uncomment:
+# onboarding:
+#   default_channels: [welcome, rules, discussion, pathways, workshops, collaboration, open-source]
