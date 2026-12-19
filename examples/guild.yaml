@@ -1,0 +1,32 @@
+version: 1
+roles:
+  - key: organizers
+    name: Organizers
+    color: 0x4658B5
+channels:
+  - key: commons
+    name: Community
+    type: category
+  - key: announcements
+    name: announcements
+    type: text
+    parent: commons
+    topic: SCOIFA events, workshops and opportunities.
+    overwrites:
+      - role: everyone
+        deny: 377957124096 # Send Messages, Create Public/Private Threads, Send Messages in Threads
+      - role: organizers
+        allow: 2048 # Send Messages
+  - key: lounge
+    name: Student lounge
+    type: voice
+    parent: commons
+  - key: planning
+    name: organizer-planning
+    type: text
+    parent: commons
+    overwrites:
+      - role: everyone
+        deny: 1024 # View Channel
+      - role: organizers
+        allow: 1024 # View Channel

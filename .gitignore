@@ -1,0 +1,7 @@
+/result
+/result-*
+/bin/
+/.guild-state/
+.env
+*.db
+*.db-*
