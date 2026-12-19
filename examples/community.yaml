@@ -1,0 +1,61 @@
+projects:
+  - title: Build and teach with SCOIFA Workshops
+    url: https://github.com/scoifa/workshops/issues
+    note: Bring an exercise idea or try an existing workshop and share feedback.
+    tags: [education, Linux, writing, mentorship]
+  - title: SCOIFA student publishing guide
+    url: https://github.com/scoifa/website
+    note: Help a student publish a project page and report where they get stuck.
+    tags: [web, accessibility, design]
+  - title: Experiment with SCOIFA Lab
+    url: https://github.com/scoifa/cluster
+    note: Try the disposable local lab and help document the experience.
+    tags: [K3s, cloud, Go, systems, Linux]
+learning:
+  - title: Web development
+    url: https://developer.mozilla.org/en-US/docs/Learn_web_development
+    tags: [HTML, CSS, JavaScript]
+  - title: Mobile development
+    url: https://developer.android.com/courses
+    tags: [Android, Kotlin]
+  - title: AI and machine learning
+    url: https://developers.google.com/machine-learning/crash-course
+    tags: [AI, ML]
+  - title: Cybersecurity fundamentals
+    url: https://www.cisa.gov/secure-our-world
+    tags: [security, defensive]
+  - title: Networking
+    url: https://www.rfc-editor.org/
+    tags: [internet, protocols, RFC]
+  - title: Systems programming in Go
+    url: https://go.dev/tour/
+    tags: [Go, systems]
+  - title: Linux and open source
+    url: https://github.com/scoifa/workshops
+    tags: [Linux, Git, open source]
+  - title: Cloud and DevOps
+    url: https://kubernetes.io/docs/tutorials/
+    tags: [DevOps, containers, Kubernetes]
+  - title: Distributed systems
+    url: https://pdos.csail.mit.edu/6.824/
+    tags: [research, concurrency, consensus]
+  - title: Embedded systems and IoT
+    url: https://www.raspberrypi.com/documentation/microcontrollers/
+    tags: [embedded, IoT, Raspberry Pi]
+  - title: Game development
+    url: https://docs.godotengine.org/en/stable/getting_started/introduction/index.html
+    tags: [game, Godot]
+  - title: Competitive programming
+    url: https://atcoder.jp/contests/
+    tags: [algorithms, contests]
+  - title: UI/UX and accessibility
+    url: https://www.w3.org/WAI/fundamentals/
+    tags: [design, accessibility]
+  - title: Computer science research
+    url: https://arxiv.org/archive/cs
+    tags: [research, papers]
+competitions:
+  - title: AtCoder contest calendar
+    url: https://atcoder.jp/contests/
+    note: Browse current and upcoming programming contests.
+    tags: [coding, algorithms]

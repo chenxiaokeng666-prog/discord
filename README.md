@@ -34,3 +34,26 @@ Export covers visible categories, text, announcement and voice channels, and unm
 Run one provisioning operator per guild and keep the local state in a private, persistent directory. If a create response is lost, the pending entry stops automatic retries. Inspect Discord and its audit log, then supply the verified resource ID in a guild-bound config and review a fresh plan. If you establish that Discord never created the resource, back up the state and remove only that pending binding with provisioning stopped.
 
 See the [workspace audit](docs/workspace-audit.md) for the NixOS handoff. Reconciliation is tested with simulated Discord state. A live guild rehearsal requires explicit authorization.
+
+### Native Community onboarding and forums
+
+When Community is enabled, the provisioner can create announcement and forum channels. To manage native onboarding defaults, add `onboarding.default_channels` with logical keys for at least seven default channels. Discord requires at least five channels open for posting to everyone in its default mode. Add Manage Server to the provisioning bot only if managing onboarding. The tool sets the default channels and preserves existing prompts. Review role-selecting prompts through Discord's own permission controls. Discord rejects onboarding defaults that fail its permission checks.
+
+## Run the community bot
+
+Create a second Discord application. Install it in the selected guild with the `bot` and `applications.commands` scopes. The runtime requests no privileged Gateway intents. Give it access to the channels where members will use commands. Event administration checks the invoking member's Manage Events permission.
+
+Build both binaries with `nix build` or `go build -o bin/ ./cmd/...`. Load the runtime token via a private `SCOIFA_BOT_TOKEN_FILE` or `SCOIFA_BOT_TOKEN`. An authorized guild operator explicitly registers commands once and after command changes.
+
+```sh
+scoifa-bot --guild "$guild" --github-org scoifa --community examples/community.yaml --register-commands
+scoifa-bot --guild "$guild" --github-org scoifa --community examples/community.yaml --database /private/path/community.db
+```
+
+- `/event-admin create` schedules a workshop, competition or other event. Enter a start time in the configured timezone (default Asia/Kolkata) or supply an RFC3339 offset. Organizers can cancel upcoming events and view aggregate ratings.
+- `/event upcoming` shows upcoming events. Members can join, leave, check a registration, opt into one reminder, and rate a confirmed event after it starts. When a seat opens, the first waitlisted member takes it automatically. Members can check their status in Discord.
+- `/privacy delete confirm:true` deletes a member's registrations, reminder preferences and ratings. The bot does not store general Discord message history.
+- `/open-source` uses public GitHub data to show repositories, good first issues, pull requests and published releases. It requires `--github-org` and no GitHub token.
+- `/discover` searches a reviewed YAML directory for projects, learning and competitions. It requires `--community`. Link recruiting forums, study groups and mentorship resources there. Use `forum` channels, tags and pinned templates for teams to post required skills, open roles, current status or showcase links. Use Discord's polls, scheduled events, announcements and AutoMod where they cover the community workflow.
+
+See [deployment and recovery](docs/deployment.md) for NixOS, Docker, backups and a disposable-guild checklist.
