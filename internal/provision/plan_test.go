@@ -2,6 +2,7 @@ package provision
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -16,8 +17,15 @@ type mockAPI struct {
 	failCreate bool
 }
 
-func (m *mockAPI) Snapshot(context.Context, string) (Snapshot, error) {
+func (m *mockAPI) Snapshot(context.Context, string, bool) (Snapshot, error) {
 	return m.live, nil
+}
+
+func (m *mockAPI) ConfigureOnboarding(_ context.Context, _ string, ids []string) error {
+	m.calls++
+	m.live.Onboarding.Enabled = true
+	m.live.Onboarding.DefaultChannels = ids
+	return nil
 }
 
 func (m *mockAPI) WriteRole(_ context.Context, _, id string, r Role) (string, error) {
@@ -181,5 +189,35 @@ func TestExportBindsVisibleResources(t *testing.T) {
 		if op.Action != "bind" {
 			t.Fatalf("unexpected export action %s", op.Action)
 		}
+	}
+}
+
+func TestOnboardingUsesBoundChannelsAndPreservesPrompts(t *testing.T) {
+	cfg := Config{Version: 1, Onboarding: &Onboarding{}}
+	for n := range 7 {
+		key := fmt.Sprintf("chat-%d", n)
+		cfg.Channels = append(cfg.Channels, Channel{Key: key, Name: key, Type: "text"})
+		cfg.Onboarding.DefaultChannels = append(cfg.Onboarding.DefaultChannels, key)
+	}
+	api := &mockAPI{next: 10, live: Snapshot{Onboarding: &LiveOnboarding{}}}
+	state := State{}
+	p, err := MakePlan(cfg, "1", state, api.live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(t.Context(), api, cfg, "1", p.Approval, state, func(State) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if api.calls != 8 || !api.live.Onboarding.Enabled || api.live.Onboarding.DefaultChannels[0] != state["channel/chat-0"].ID {
+		t.Fatalf("onboarding snapshot: %+v", api.live.Onboarding)
+	}
+	p, err = MakePlan(cfg, "1", state, api.live)
+	if err != nil || len(p.Operations) != 0 {
+		t.Fatalf("repeat onboarding plan: %+v, %v", p, err)
+	}
+	api.live.Onboarding.Enabled = false
+	api.live.Onboarding.Prompts = []json.RawMessage{json.RawMessage(`{"id":"40"}`)}
+	if _, err := MakePlan(cfg, "1", state, api.live); err == nil {
+		t.Fatal("enabled previously disabled onboarding with unchecked prompts")
 	}
 }

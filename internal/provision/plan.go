@@ -35,9 +35,17 @@ type LiveChannel struct {
 	Overwrites []LiveOverwrite `json:"permission_overwrites"`
 }
 
+type LiveOnboarding struct {
+	Enabled         bool              `json:"enabled"`
+	DefaultChannels []string          `json:"default_channel_ids"`
+	Prompts         []json.RawMessage `json:"prompts"`
+	Mode            int               `json:"mode"`
+}
+
 type Snapshot struct {
-	Roles    []LiveRole
-	Channels []LiveChannel
+	Roles      []LiveRole
+	Channels   []LiveChannel
+	Onboarding *LiveOnboarding
 }
 
 type Operation struct {
@@ -54,10 +62,11 @@ type Plan struct {
 	Approval   string      `json:"approval,omitempty"`
 }
 
-var channelTypes = map[string]int{"text": 0, "voice": 2, "category": 4, "announcement": 5}
+var channelTypes = map[string]int{"text": 0, "voice": 2, "category": 4, "announcement": 5, "forum": 15}
 
-func sameTextType(a, b int) bool {
-	return a == b || (a == 0 && b == 5) || (a == 5 && b == 0)
+func sameChannelGroup(a, b int) bool {
+	left, right := exportType(a), exportType(b)
+	return a == b || (left != "" && right != "" && channelGroup(left) == channelGroup(right))
 }
 
 func compareOverwrite(a, b LiveOverwrite) int {
@@ -149,7 +158,7 @@ func MakePlan(cfg Config, guild string, state State, live Snapshot) (Plan, error
 		at := slices.IndexFunc(live.Channels, func(v LiveChannel) bool { return v.ID == id })
 		if id == "" {
 			if parentKnown && slices.ContainsFunc(live.Channels, func(v LiveChannel) bool {
-				return v.Parent == parent && sameTextType(v.Type, channelTypes[ch.Type]) && strings.EqualFold(v.Name, ch.Name)
+				return v.Parent == parent && sameChannelGroup(v.Type, channelTypes[ch.Type]) && strings.EqualFold(v.Name, ch.Name)
 			}) {
 				return p, fmt.Errorf("%s matches an existing channel name; inspect it and set an explicit ID to adopt it", key)
 			}
@@ -185,6 +194,23 @@ func MakePlan(cfg Config, guild string, state State, live Snapshot) (Plan, error
 			}
 		}
 		p.Operations = append(p.Operations, moves...)
+	}
+	if cfg.Onboarding != nil {
+		old := live.Onboarding
+		if old == nil {
+			return p, fmt.Errorf("Discord onboarding state is unavailable")
+		}
+		if !old.Enabled && len(old.Prompts) != 0 {
+			return p, fmt.Errorf("onboarding has existing prompts; review and enable it in Discord before managing defaults")
+		}
+		var desired []string
+		for _, key := range cfg.Onboarding.DefaultChannels {
+			desired = append(desired, channelIDs[key])
+		}
+		if !old.Enabled || !slices.Equal(desired, old.DefaultChannels) {
+			p.Operations = append(p.Operations, Operation{Action: "onboarding", Key: "onboarding",
+				Before: old, Desired: cfg.Onboarding})
+		}
 	}
 	// Include current guild state so an approval cannot silently survive drift
 	// affecting sibling positions or previously observed resources.
@@ -241,7 +267,8 @@ type Position struct {
 }
 
 type API interface {
-	Snapshot(context.Context, string) (Snapshot, error)
+	Snapshot(context.Context, string, bool) (Snapshot, error)
+	ConfigureOnboarding(context.Context, string, []string) error
 	WriteRole(context.Context, string, string, Role) (string, error)
 	WriteChannel(context.Context, string, string, Channel, string, []LiveOverwrite) (string, error)
 	Reorder(context.Context, string, []Position) error
@@ -249,7 +276,7 @@ type API interface {
 
 // Apply accepts only a newly computed and reviewed plan, under the state lock.
 func Apply(ctx context.Context, api API, cfg Config, guild, approval string, state State, save func(State) error) error {
-	live, err := api.Snapshot(ctx, guild)
+	live, err := api.Snapshot(ctx, guild, cfg.Onboarding != nil)
 	if err != nil {
 		return err
 	}
@@ -271,6 +298,9 @@ func Apply(ctx context.Context, api API, cfg Config, guild, approval string, sta
 		}
 		if op.Action == "position" {
 			positions = append(positions, Position{state[op.Key].ID, op.Desired.(int)})
+			continue
+		}
+		if op.Action == "onboarding" {
 			continue
 		}
 		id := op.ID
@@ -314,10 +344,22 @@ func Apply(ctx context.Context, api API, cfg Config, guild, approval string, sta
 			return err
 		}
 	}
+	for _, op := range p.Operations {
+		if op.Action != "onboarding" {
+			continue
+		}
+		var ids []string
+		for _, key := range cfg.Onboarding.DefaultChannels {
+			ids = append(ids, state["channel/"+key].ID)
+		}
+		if err := api.ConfigureOnboarding(ctx, guild, ids); err != nil {
+			return err
+		}
+	}
 	if len(p.Operations) == 0 {
 		return nil
 	}
-	live, err = api.Snapshot(ctx, guild)
+	live, err = api.Snapshot(ctx, guild, cfg.Onboarding != nil)
 	if err != nil {
 		return fmt.Errorf("verify applied plan: %w", err)
 	}

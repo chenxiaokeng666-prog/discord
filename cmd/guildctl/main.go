@@ -84,7 +84,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	if command == "export" {
-		live, err := api.Snapshot(ctx, *guild)
+		live, err := api.Snapshot(ctx, *guild, cfg.Onboarding != nil)
 		if err != nil {
 			return err
 		}
@@ -117,7 +117,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		_, err := fmt.Fprintln(out, "configuration reconciled")
 		return err
 	}
-	live, err := api.Snapshot(ctx, *guild)
+	live, err := api.Snapshot(ctx, *guild, cfg.Onboarding != nil)
 	if err != nil {
 		return err
 	}

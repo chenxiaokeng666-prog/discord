@@ -19,6 +19,7 @@ func NewDiscord(token string) (*Discord, error) {
 	}
 	s.Client.Timeout = 20 * time.Second
 	s.MaxRestRetries = 0 // An ambiguous create must never be blindly retried.
+	s.ShouldRetryOnRateLimit = false
 	return &Discord{session: s}, nil
 }
 
@@ -34,7 +35,7 @@ func (d *Discord) request(ctx context.Context, method, url, bucket string, paylo
 	return json.Unmarshal(b, result)
 }
 
-func (d *Discord) Snapshot(ctx context.Context, guild string) (Snapshot, error) {
+func (d *Discord) Snapshot(ctx context.Context, guild string, onboarding bool) (Snapshot, error) {
 	var out Snapshot
 	roles := discordgo.EndpointGuildRoles(guild)
 	channels := discordgo.EndpointGuildChannels(guild)
@@ -44,7 +45,18 @@ func (d *Discord) Snapshot(ctx context.Context, guild string) (Snapshot, error) 
 	if err := d.request(ctx, http.MethodGet, channels, channels, nil, &out.Channels); err != nil {
 		return out, fmt.Errorf("list guild channels: %w", err)
 	}
+	if onboarding {
+		url := discordgo.EndpointGuild(guild) + "/onboarding"
+		if err := d.request(ctx, http.MethodGet, url, url, nil, &out.Onboarding); err != nil {
+			return out, fmt.Errorf("read guild onboarding: %w", err)
+		}
+	}
 	return out, nil
+}
+
+func (d *Discord) ConfigureOnboarding(ctx context.Context, guild string, ids []string) error {
+	url := discordgo.EndpointGuild(guild) + "/onboarding"
+	return d.request(ctx, http.MethodPut, url, url, map[string]any{"enabled": true, "default_channel_ids": ids}, nil)
 }
 
 func (d *Discord) WriteRole(ctx context.Context, guild, id string, r Role) (string, error) {
@@ -133,7 +145,7 @@ func Export(guild string, live Snapshot) (Config, error) {
 		if ch.Position >= 0 && ch.Position < 500 && positions[positionGroup(kind, ch.Parent)][ch.Position] == 1 {
 			out.Position = &ch.Position
 		}
-		if kind == "text" || kind == "announcement" {
+		if kind == "text" || kind == "announcement" || kind == "forum" {
 			out.Topic = &ch.Topic
 		}
 		for _, o := range ch.Overwrites {
@@ -156,8 +168,5 @@ func exportType(t int) string {
 }
 
 func positionGroup(kind, parent string) [2]string {
-	if kind == "announcement" {
-		kind = "text"
-	}
-	return [2]string{kind, parent}
+	return [2]string{channelGroup(kind), parent}
 }
