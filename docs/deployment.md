@@ -1,22 +1,66 @@
-# Deploy the SCOIFA Discord bot
+# Operate the SCOIFA Discord applications
 
-Run one bot process with one private SQLite database per guild. The runtime opens only outbound connections to Discord and optionally GitHub. Keep administrator and provisioning credentials out of the runtime host.
+## Deployment record
 
-## NixOS
+The first deployment ran on node-01, a Raspberry Pi 4 with 4 GB RAM, a 256 GB USB SSD and ARM64 NixOS. The node used Wi-Fi for connectivity, a pinned private NixOS deployment flake and private ZeroTier administration. systemd ran Shaky with SQLite persistence. Operators previously registered guild slash commands and ran the community bot. A reviewed Whacky apply also completed with an empty follow-up diff.
 
-Import `discord-bot.nixosModules.default` from the pinned flake input, then enable the service in a deployment configuration.
+These are prior operator observations. To establish current health, use the approved private management path, check the service and logs, and exercise a read-only slash command in the intended guild. Keep private deployment configuration and evidence in the operator workspace. [Node commissioning record](https://github.com/scoifa/infra/blob/main/docs/node-01.md)
+
+## Install applications and tools
+
+1. Create separate **Shaky Bot** and **Whacky Bot** applications in the Discord Developer Portal. Use Guild Install in a guild you are authorized to administer.
+2. Install Shaky with `bot` and `applications.commands`. Give it access only where members will use commands and enough permission to respond. Its gateway requests the Guilds intent without privileged intents. Select trusted event organizers in Discord and give those people Manage Events. Keep role, channel and guild administration out of Shaky’s permissions.
+3. Install Whacky with `bot` for provisioning REST calls. Grant the scoped permissions and role placement described in the [provisioning guide](provisioning.md#whacky-bot-guild-provisioning). Use a separate Provision token only on the operator workstation.
+4. Build both tools from an approved revision with `nix build`. The executables are under `result/bin/`. Linux AMD64 and ARM64 packages are available from the flake.
+
+The Guild Install authorization and the join invitation for student members are separate. Keep bot tokens inside an approved password or secret manager. [Discord application installation](https://docs.discord.com/developers/quick-start/getting-started)
+
+## Configure and register Shaky
+
+In the private NixOS deployment flake, add `inputs.discord.url = "github:scoifa/discord";`, lock a reviewed revision, and include `inputs.discord.nixosModules.default` in the node modules. The following values are examples.
 
 ```nix
 services.scoifa-bot = {
   enable = true;
   guild = "123456789012345678";
   tokenFile = "/run/secrets/scoifa-discord-runtime";
+  timezone = "Asia/Kolkata";
   githubOrg = "scoifa";
   communityFile = "/etc/scoifa/community.yaml";
 };
 ```
 
-Place the token file through your secret manager outside the Nix store. The service manager passes it as a credential. The module stores SQLite data under the service's private state directory and does not register Discord commands on startup. Guild operators register commands using the same options on an approved workstation.
+`githubOrg` and `communityFile` are optional. The latter uses the [reviewed directory schema](../examples/community.yaml). Provision the token file through the host secret manager, readable by systemd. Keep its contents out of the Nix store. In particular, avoid importing the token as a Nix path, using `builtins.readFile`, or placing it in a unit environment declaration as a literal. The module’s `LoadCredential` copies the secret into the service's private credential directory and passes the credential path through `SCOIFA_BOT_TOKEN_FILE`. The unit uses `DynamicUser` and the persistent state path `/var/lib/scoifa-bot/community.db`. [systemd credential and state-directory reference](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html)
+
+Register commands explicitly with the same feature options used by the service. Paths and the guild below are supplied by the authorized operator. Registration updates commands for that app in the selected guild and exits without opening the runtime database. The service itself does not register commands on start.
+
+```sh
+SCOIFA_BOT_TOKEN_FILE="$runtime_token_file" ./result/bin/scoifa-bot \
+  --guild "$guild" --github-org scoifa --community "$directory" --register-commands
+```
+
+Omit both optional flags when their sources are unused. After dropping a feature, review the app’s existing guild commands, since registration upserts advertised commands and leaves old ones in the guild. Remove stale commands separately through an approved Discord operation.
+
+## Start, inspect and update
+
+Use these commands only on the authorized node. Coordinate deployment through the [infrastructure activation guide](https://github.com/scoifa/infra/blob/main/docs/operations.md). On first activation the unit starts with the system if enabled.
+
+```sh
+systemctl status scoifa-bot.service --no-pager
+journalctl -u scoifa-bot.service -b -n 50 --no-pager
+sudo systemctl start scoifa-bot.service
+sudo systemctl restart scoifa-bot.service
+```
+
+Status and logs are diagnostic reads. Start and restart are changes that require operator approval. After an authorized change, confirm the unit stays active, check logs privately, and run `/event upcoming` from a normal member account in the selected guild. Share only redacted observations.
+
+For an update, record the running node generation, current Discord revision and rollback point. Take a database backup and retain the previous private flake lock. From the private deployment checkout, run `nix flake update discord`, or update the input to an explicitly reviewed commit, and review the lock diff. Build the node generation with `nixos-rebuild build --flake .#node-01`. Review the closure and smoke-test the new binaries with synthetic data. Test and switch the generation only through the approved activation procedure. If slash command definitions changed, re-register with the matching binary and feature options. Verify command access and the database after activation.
+
+## Rotate credentials or replace an application
+
+- **Rotate a token for the same application.** Coordinate the reset in the Discord Developer Portal. Update the approved secret store, then restart Shaky to reload its systemd credential. Verify access and service health. For Whacky, replace its workstation secret and verify a read-only plan. Existing role/channel bindings remain associated with the guild. Never log or paste the old or new token.
+- **Replace Shaky.** Install the replacement app in the same guild with the reviewed scopes and permissions. Register its commands and stop the old runtime before starting the replacement against the same database and guild ID. Validate events, optional discovery and an ordinary member’s access. Remove the old app once the new one is verified and the guild owner approves. Two apps installed temporarily can expose duplicate command names.
+- **Replace Whacky.** Install the replacement app and confirm role height, Manage Channels, Manage Roles and private channel visibility. Assign the intended Organizers access before provisioning. Reuse the existing guild-specific bindings and make a read-only plan. Treat every proposed create as a review item.
 
 ## Docker
 
@@ -39,7 +83,7 @@ docker run --rm --name scoifa-bot \
 
 ## Backup and restore
 
-Back up the runtime database with the SQLite shell's online backup command. Use a new file in a private backup directory.
+Back up SQLite using its online backup command, which takes a consistent snapshot while the service runs. Make a new backup in a private, operator-readable directory. Use a destination without quote characters and verify the snapshot.
 
 ```sh
 umask 077
@@ -47,9 +91,24 @@ sqlite3 "$database" ".backup '$backup'"
 sqlite3 "$backup" 'PRAGMA integrity_check;'
 ```
 
-Expect `ok` from the check. Keep encrypted copies according to the group's agreed retention period. Provisioning state is separate. Back it up after an apply together with the exact configuration revision. Keep exports private if they include restricted channel names or topics.
+Expect `ok`. Use authorized access to the unit state directory, including when it is backed by `/var/lib/private`. Encrypt backup copies and expire them according to the agreed retention period. Separately back up Whacky’s private state and the precise private layout revision. Keep all these files outside Git.
 
-To restore, stop the bot, verify the backup again and preserve the stopped database and any journal files in a separate private directory. Install the backup at the configured database path with the service's ownership and restrictive permissions, then start the bot in the same guild. Verify a known event and registration. A backup predating a privacy deletion may contain the old data. Repeat any known deletions after restoring it before opening access. Expire affected backups on the normal retention schedule. A restored snapshot can also make previously delivered reminders eligible again if their attempt was made after the backup. Rehearse with synthetic data and a disposable guild before relying on a production restore.
+To restore, stop the unit and confirm it is stopped. Verify the backup again. Move the current database and any `-wal`, `-shm` or rollback journal alongside it into a separate private recovery directory. Restore the verified backup at the service’s configured path, keeping the state directory and database ownership and restrictive modes consistent with the existing systemd-managed state. Do not guess a fixed DynamicUser UID. Start the unit with the same guild and check a known event or registration. Reapply privacy deletions that occurred after the snapshot before reopening access. A restored snapshot can also make previously attempted reminders eligible again.
+
+## Roll back
+
+If an approved update fails, stop Shaky and keep the failed database and logs privately for diagnosis. Restore the previous node generation or lock revision via the infrastructure runbook. If a database migration is incompatible with the older binary, restore the verified pre-upgrade database after reviewing post-backup changes and privacy requests. Re-register the prior slash command definitions if required and review any commands left behind by the newer version. Confirm the unit, a member read-only command and known data before closing the recovery. An old Nix generation does not restore SQLite, Discord server changes or reset tokens.
+
+## Troubleshoot
+
+| Symptom | First checks |
+| --- | --- |
+| Private administration unavailable | Use the approved ZeroTier access procedure and console recovery. Check Wi-Fi and private reachability on the node. |
+| Unit fails on startup | Inspect the journal privately. Check token-file existence and secret-manager ordering, outbound DNS/TLS, guild selection, database access, and whether the selected build supports the database schema. |
+| Slash commands absent | Verify Guild Install scopes, application and guild selection, command registration, optional feature flags and member/channel access. |
+| Reminder missing | Verify confirmed registration, opt-in, the start time and Discord DM settings. Delivery is a single attempt after a durable claim. |
+| Whacky offline, missing channel or pending create | REST works independently of presence. Use the [private staff and ambiguous creation procedures](provisioning.md#staff-visibility-incident). |
+| A new build has the wrong behavior | Verify the lock revision and unit executable. Revisit the approved activation, migration and rollback record. |
 
 ## Disposable guild rehearsal
 

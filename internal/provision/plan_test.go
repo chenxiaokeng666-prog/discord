@@ -69,6 +69,9 @@ func (m *mockAPI) WriteChannel(_ context.Context, _, id string, ch Channel, pare
 		}
 	}
 	m.live.Channels = append(m.live.Channels, channel)
+	if m.failCreate {
+		return "", errors.New("response lost")
+	}
 	return id, nil
 }
 
@@ -219,5 +222,56 @@ func TestOnboardingUsesBoundChannelsAndPreservesPrompts(t *testing.T) {
 	api.live.Onboarding.Prompts = []json.RawMessage{json.RawMessage(`{"id":"40"}`)}
 	if _, err := MakePlan(cfg, "1", state, api.live); err == nil {
 		t.Fatal("enabled previously disabled onboarding with unchecked prompts")
+	}
+}
+
+func TestAdoptPendingChannelAndReorderExistingSiblings(t *testing.T) {
+	first, second := 0, 1
+	cfg := Config{Version: 1, Guild: "1", Channels: []Channel{
+		{Key: "intro", Name: "intro", Type: "text", Position: &first},
+		{Key: "chat", Name: "chat", Type: "text", ID: "9", Position: &second},
+	}}
+	api := &mockAPI{live: Snapshot{Channels: []LiveChannel{{ID: "9", Name: "chat", Type: 0}}}, next: 10, failCreate: true}
+	path := filepath.Join(t.TempDir(), "state.json")
+	state := State{}
+	save := func(s State) error { return SaveState(path, "1", s) }
+	plan, err := MakePlan(cfg, "1", state, api.live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(t.Context(), api, cfg, "1", plan.Approval, state, save); err == nil {
+		t.Fatal("create response should have been lost")
+	}
+	state, err = LoadState(path, "1")
+	if err != nil || !state["channel/intro"].Pending {
+		t.Fatalf("missing durable channel binding: %v, %v", state, err)
+	}
+	if _, err := MakePlan(cfg, "1", state, api.live); err == nil {
+		t.Fatal("pending channel should block another create")
+	}
+	cfg.Channels[0].ID = "11"
+	plan, err = MakePlan(cfg, "1", state, api.live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(t.Context(), api, cfg, "1", plan.Approval, state, save); err != nil {
+		t.Fatal(err)
+	}
+	if api.calls != 2 || len(api.live.Channels) != 2 || api.live.Channels[0].ID != "9" || api.live.Channels[0].Position != 1 {
+		t.Fatalf("expected only one create and one reorder on existing resources: %+v", api)
+	}
+}
+
+func TestBoundStaffCategoryHiddenFromBotStopsPlanning(t *testing.T) {
+	cfg := Config{Version: 1, Guild: "1", Channels: []Channel{{Key: "staff", Name: "STAFF", Type: "category", ID: "10"}}}
+	state := State{"channel/staff": {ID: "10"}}
+	plan, err := MakePlan(cfg, "1", state, Snapshot{})
+	if err == nil || !strings.Contains(err.Error(), "inaccessible") || len(plan.Operations) != 0 {
+		t.Fatalf("hidden category could be recreated: %+v, %v", plan, err)
+	}
+	visible := Snapshot{Channels: []LiveChannel{{ID: "10", Name: "STAFF", Type: 4}}}
+	plan, err = MakePlan(cfg, "1", state, visible)
+	if err != nil || len(plan.Operations) != 0 {
+		t.Fatalf("restoring visibility should preserve the binding: %+v, %v", plan, err)
 	}
 }
