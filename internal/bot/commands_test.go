@@ -1,11 +1,14 @@
 package bot
 
 import (
+	"slices"
 	"testing"
 	"time"
 	_ "time/tzdata"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/scoifa/discord/internal/directory"
+	"github.com/scoifa/discord/internal/githubfeed"
 )
 
 func TestAdminPermissionsEnforcedAtRuntime(t *testing.T) {
@@ -65,4 +68,118 @@ func TestLocalTimeAndExplicitOffset(t *testing.T) {
 	if _, err := parseStart("2026-11-01T01:30:00-04:00", zone); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func commandMap(cmds []*discordgo.ApplicationCommand) map[string]*discordgo.ApplicationCommand {
+	m := make(map[string]*discordgo.ApplicationCommand, len(cmds))
+	for _, c := range cmds {
+		m[c.Name] = c
+	}
+	return m
+}
+
+func subcommandOptionNames(cmd *discordgo.ApplicationCommand) map[string][]string {
+	out := make(map[string][]string, len(cmd.Options))
+	for _, sub := range cmd.Options {
+		var names []string
+		for _, opt := range sub.Options {
+			names = append(names, opt.Name)
+		}
+		out[sub.Name] = names
+	}
+	return out
+}
+
+func TestCommandsByConfigurationOffline(t *testing.T) {
+	requiredCore := []string{"event", "event-admin", "competition", "competition-admin", "privacy"}
+	organizerCmds := []string{"event-admin", "competition-admin"}
+	wantPerm := int64(discordgo.PermissionManageEvents)
+
+	assertCoreAndPermissions := func(t *testing.T, cmds []*discordgo.ApplicationCommand) map[string]*discordgo.ApplicationCommand {
+		t.Helper()
+		byName := commandMap(cmds)
+		for _, name := range requiredCore {
+			if _, ok := byName[name]; !ok {
+				t.Fatalf("expected core command %q to be present", name)
+			}
+		}
+		for _, name := range organizerCmds {
+			cmd := byName[name]
+			if cmd.DefaultMemberPermissions == nil || *cmd.DefaultMemberPermissions != wantPerm {
+				t.Fatalf("command %q DefaultMemberPermissions = %v, want %d", name, cmd.DefaultMemberPermissions, wantPerm)
+			}
+		}
+		for _, name := range []string{"event", "competition", "privacy"} {
+			if byName[name].DefaultMemberPermissions != nil {
+				t.Fatalf("non-organizer command %q unexpectedly set DefaultMemberPermissions", name)
+			}
+		}
+		return byName
+	}
+
+	t.Run("core commands only", func(t *testing.T) {
+		b := New(nil, "guild-1", time.UTC, nil, nil)
+		byName := assertCoreAndPermissions(t, b.commands())
+		if _, ok := byName["open-source"]; ok {
+			t.Fatal("unexpected /open-source command when github feed is nil")
+		}
+		if _, ok := byName["discover"]; ok {
+			t.Fatal("unexpected /discover command when directory is nil")
+		}
+	})
+
+	t.Run("open-source enabled separately", func(t *testing.T) {
+		b := New(nil, "guild-1", time.UTC, &githubfeed.Feed{}, nil)
+		byName := assertCoreAndPermissions(t, b.commands())
+		if _, ok := byName["discover"]; ok {
+			t.Fatal("unexpected /discover command when directory is nil")
+		}
+		osCmd, ok := byName["open-source"]
+		if !ok {
+			t.Fatal("expected /open-source command when github feed is configured")
+		}
+		got := subcommandOptionNames(osCmd)
+		want := map[string][]string{
+			"projects": nil,
+			"issues":   nil,
+			"pulls":    nil,
+			"release":  {"repository"},
+		}
+		if len(got) != len(want) {
+			t.Fatalf("/open-source subcommands = %v, want %v", got, want)
+		}
+		for subName, wantOpts := range want {
+			gotOpts, exists := got[subName]
+			if !exists || !slices.Equal(gotOpts, wantOpts) {
+				t.Fatalf("/open-source %s options = %v, want %v", subName, gotOpts, wantOpts)
+			}
+		}
+	})
+
+	t.Run("discover enabled separately", func(t *testing.T) {
+		b := New(nil, "guild-1", time.UTC, nil, &directory.Directory{})
+		byName := assertCoreAndPermissions(t, b.commands())
+		if _, ok := byName["open-source"]; ok {
+			t.Fatal("unexpected /open-source command when github feed is nil")
+		}
+		discCmd, ok := byName["discover"]
+		if !ok {
+			t.Fatal("expected /discover command when directory is configured")
+		}
+		got := subcommandOptionNames(discCmd)
+		want := map[string][]string{
+			"projects":     {"topic"},
+			"learning":     {"topic"},
+			"competitions": {"topic"},
+		}
+		if len(got) != len(want) {
+			t.Fatalf("/discover subcommands = %v, want %v", got, want)
+		}
+		for subName, wantOpts := range want {
+			gotOpts, exists := got[subName]
+			if !exists || !slices.Equal(gotOpts, wantOpts) {
+				t.Fatalf("/discover %s options = %v, want %v", subName, gotOpts, wantOpts)
+			}
+		}
+	})
 }
